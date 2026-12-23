@@ -966,8 +966,11 @@ void opj_thread_pool_destroy(opj_thread_pool_t* tp)
 
 /* Needs POSIX threads (pthread_atfork) and a way to join the idle workers when
  * the library is unloaded (a destructor function); elsewhere acquire/release
- * are plain create/destroy. */
-#if MUTEX_pthread && (defined(__GNUC__) || defined(__clang__))
+ * are plain create/destroy. MUTEX_win32 is tested too because CMake defines both
+ * on Windows when the toolchain has pthread.h, and MUTEX_win32 then takes
+ * precedence above. */
+#if defined(MUTEX_pthread) && !defined(MUTEX_win32) && \
+    (defined(__GNUC__) || defined(__clang__))
 #define OPJ_POOL_CACHE_AVAILABLE 1
 
 /* Number of idle pools kept. Each holds its worker threads, blocked on a
