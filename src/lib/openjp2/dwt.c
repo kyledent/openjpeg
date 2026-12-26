@@ -1996,6 +1996,12 @@ static INLINE OPJ_BOOL opj_dwt_encode_procedure(opj_thread_pool_t* tp,
         rw1 = (OPJ_UINT32)(l_last_res->x1 - l_last_res->x0);
         rh1 = (OPJ_UINT32)(l_last_res->y1 - l_last_res->y0);
 
+        if (rw == 0 || rh == 0) {
+            /* This level and the next ones have no samples, which happens in
+             * narrow tiles: the functions below would change others */
+            break;
+        }
+
         cas_row = l_cur_res->x0 & 1;
         cas_col = l_cur_res->y0 & 1;
 
