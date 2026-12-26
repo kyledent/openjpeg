@@ -47,10 +47,8 @@
 #include "t1_ht_luts.h"
 
 #if defined(OPJ_HAVE_HT_DEC_AVX2)
+#include "opj_cpu.h"
 #include "ht_dec_simd.h"
-#if defined(_MSC_VER)
-#include <intrin.h>
-#endif
 #endif
 
 /////////////////////////////////////////////////////////////////////////////
@@ -1103,39 +1101,6 @@ static OPJ_BOOL opj_t1_allocate_buffers(
     return OPJ_TRUE;
 }
 
-#if defined(OPJ_HAVE_HT_DEC_AVX2)
-//************************************************************************/
-/** @brief Tells whether the CPU and the operating system support AVX2
-  */
-static OPJ_BOOL opj_t1_ht_cpu_has_avx2(void)
-{
-#if defined(_MSC_VER)
-    int regs[4];
-    __cpuid(regs, 0);
-    if (regs[0] < 7) {
-        return OPJ_FALSE;
-    }
-    __cpuid(regs, 1);
-    // OSXSAVE (bit 27) and AVX (bit 28)
-    if ((regs[2] & (1 << 27)) == 0 || (regs[2] & (1 << 28)) == 0) {
-        return OPJ_FALSE;
-    }
-    // the operating system saves the XMM and YMM registers
-    if ((_xgetbv(0) & 6) != 6) {
-        return OPJ_FALSE;
-    }
-    __cpuidex(regs, 7, 0);
-    return (regs[1] & (1 << 5)) != 0 ? OPJ_TRUE : OPJ_FALSE; // AVX2
-#elif defined(__GNUC__)
-    // also checks that the operating system saves the YMM registers
-    __builtin_cpu_init();
-    return __builtin_cpu_supports("avx2") ? OPJ_TRUE : OPJ_FALSE;
-#else
-    return OPJ_FALSE;
-#endif
-}
-#endif
-
 //************************************************************************/
 /** @brief Chooses the HT block decoder implementation
   *
@@ -1151,7 +1116,7 @@ static OPJ_UINT32 opj_t1_ht_select_impl(void)
         return OPJ_HT_DEC_IMPL_SCALAR;
     }
 #if defined(OPJ_HAVE_HT_DEC_AVX2)
-    if (opj_t1_ht_cpu_has_avx2()) {
+    if (opj_cpu_has_avx2()) {
         return OPJ_HT_DEC_IMPL_AVX2;
     }
 #endif

@@ -186,6 +186,12 @@ typedef OPJ_UINT32 opj_flag_t;
 #define OPJ_HT_DEC_IMPL_SCALAR  1 /**< portable decoder of ht_dec.c */
 #define OPJ_HT_DEC_IMPL_AVX2    2 /**< AVX2 decoder of ht_dec_avx2.c */
 
+/** HT block encoder implementations (values of opj_t1_t::ht_enc_impl),
+    chosen in the same way (see ht_enc.c). All write the same bytes. */
+#define OPJ_HT_ENC_IMPL_UNSET   0 /**< not chosen yet */
+#define OPJ_HT_ENC_IMPL_SCALAR  1 /**< portable encoder of ht_enc.c */
+#define OPJ_HT_ENC_IMPL_AVX2    2 /**< AVX2 encoder of ht_enc_avx2.c */
+
 /**
 Tier-1 coding (coding of code-block coefficients)
 */
@@ -222,6 +228,13 @@ typedef struct opj_t1 {
     OPJ_UINT32   ht_dec_impl;
     /* Workspace of the SIMD HT block decoder, allocated on first use */
     void        *ht_dec_ws;
+
+    /* The 2 variables below are only used by the HT encoder (ht_enc.c) */
+    /* HT block encoder implementation (OPJ_HT_ENC_IMPL_*), chosen on the
+       first HT code-block; may be set beforehand to force one */
+    OPJ_UINT32   ht_enc_impl;
+    /* Workspace of the SIMD HT block encoder, allocated on first use */
+    void        *ht_enc_ws;
 } opj_t1_t;
 
 /** @name Exported functions */
@@ -258,6 +271,30 @@ cleanup pass that codes the magnitudes in full.
 OPJ_BOOL opj_t1_ht_encode_cblk(opj_t1_t *t1,
                                opj_tcd_cblk_enc_t* cblk,
                                OPJ_UINT32 max_mag);
+
+/**
+Convert the samples of a code-block of a reversible (5/3) component to the
+form that opj_t1_ht_encode_cblk() takes, with SIMD code chosen at run time
+@param t1 T1 handle; t1->w and t1->h are set, and t1->data receives the samples
+@param src First sample of the code-block in the tile component
+@param stride Stride of src
+@param max_mag Receives the bitwise OR of all magnitudes
+@return OPJ_FALSE if there is no such code; the caller must then do it
+*/
+OPJ_BOOL opj_t1_ht_load_rev(opj_t1_t *t1, const OPJ_INT32* src,
+                            OPJ_SIZE_T stride, OPJ_UINT32* max_mag);
+
+/**
+Quantise the samples of a code-block of an irreversible (9/7) component to the
+form that opj_t1_ht_encode_cblk() takes, with SIMD code chosen at run time.
+The parameters are those of opj_t1_ht_load_rev(), and:
+@param scale 2^T1_NMSEDEC_FRACBITS divided by the quantisation step
+@return OPJ_FALSE if there is no such code, or if the samples are too large
+for it; the caller must then do it
+*/
+OPJ_BOOL opj_t1_ht_load_irrev(opj_t1_t *t1, const OPJ_FLOAT32* src,
+                              OPJ_SIZE_T stride, OPJ_FLOAT32 scale,
+                              OPJ_UINT32* max_mag);
 
 /**
 Decode the code-blocks of a tile

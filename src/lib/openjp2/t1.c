@@ -1608,6 +1608,11 @@ void opj_t1_destroy(opj_t1_t *p_t1)
         p_t1->ht_dec_ws = 00;
     }
 
+    if (p_t1->ht_enc_ws) {
+        opj_aligned_free(p_t1->ht_enc_ws);
+        p_t1->ht_enc_ws = 00;
+    }
+
     opj_free(p_t1);
 }
 
@@ -2280,6 +2285,9 @@ static OPJ_BOOL opj_t1_ht_cblk_encode(opj_t1_cblk_encode_processing_job_t*
     const OPJ_UINT32 cblk_h = (OPJ_UINT32)(cblk->y1 - cblk->y0);
     OPJ_UINT32* datap;
     OPJ_UINT32 i, j, max_mag = 0, num_bits;
+    /* (the address of max_mag is not taken, for the compiler to vectorise the
+     * loops below) */
+    OPJ_UINT32 simd_max_mag = 0;
     /* sum over the samples of q^2 - (q - r)^2, q being the sample and r its
      * reconstruction, in units of the quantisation step */
     OPJ_FLOAT64 sum = 0;
@@ -2308,7 +2316,12 @@ static OPJ_BOOL opj_t1_ht_cblk_encode(opj_t1_cblk_encode_processing_job_t*
     t1->h = cblk_h;
     datap = (OPJ_UINT32*)t1->data;
 
-    if (tccp->qmfbid == 1) {
+    if (!compute_distortion && (tccp->qmfbid == 1
+                                ? opj_t1_ht_load_rev(t1, tiledp, tile_w, &simd_max_mag)
+                                : opj_t1_ht_load_irrev(t1, (const OPJ_FLOAT32*)tiledp, tile_w,
+                                        opj_t1_quant_scale(band), &simd_max_mag))) {
+        max_mag = simd_max_mag;
+    } else if (tccp->qmfbid == 1) {
         for (j = 0; j < cblk_h; ++j) {
             const OPJ_INT32* OPJ_RESTRICT src = tiledp + (OPJ_SIZE_T)j * tile_w;
             OPJ_UINT32* OPJ_RESTRICT dst = datap + j * cblk_w;

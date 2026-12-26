@@ -17,6 +17,8 @@ set(OPENJPEG_SRCS
   ${CMAKE_CURRENT_SOURCE_DIR}/cio.h
   ${CMAKE_CURRENT_SOURCE_DIR}/dwt.c
   ${CMAKE_CURRENT_SOURCE_DIR}/dwt.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/opj_cpu.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/opj_cpu.h
   ${CMAKE_CURRENT_SOURCE_DIR}/event.c
   ${CMAKE_CURRENT_SOURCE_DIR}/event.h
   ${CMAKE_CURRENT_SOURCE_DIR}/ht_dec.c
@@ -72,36 +74,39 @@ if(BUILD_JPIP)
   )
 endif()
 
-# HTJ2K block decoder: an AVX2 implementation, compiled for x86 / x86-64
-# targets and selected at run time when the CPU supports AVX2 (see
-# ht_dec.c; the environment variable OPJ_HT_DECODER=scalar forces the
-# portable decoder).
+# Code compiled for AVX2 and chosen at run time when the CPU supports it (see
+# opj_cpu.h), whatever instruction set the build is for. It gives the same
+# results as the portable code. OPJ_HT_DEC_SIMD: the HTJ2K block decoder
+# (ht_dec.c); OPJ_HT_ENC_SIMD: the HTJ2K block encoder (ht_enc.c).
+# The environment variable OPJ_CPU=baseline turns it all off, and
+# OPJ_HT_DECODER=scalar the block decoder alone.
 option(OPJ_HT_DEC_SIMD "Build the SIMD (AVX2) HTJ2K block decoder, chosen at run time" ON)
-mark_as_advanced(OPJ_HT_DEC_SIMD)
-if(OPJ_HT_DEC_SIMD)
-  set(_opj_ht_avx2_flags "")
-  set(_opj_ht_x86 FALSE)
+option(OPJ_HT_ENC_SIMD "Build the SIMD (AVX2) HTJ2K block encoder, chosen at run time" ON)
+mark_as_advanced(OPJ_HT_DEC_SIMD OPJ_HT_ENC_SIMD)
+if(OPJ_HT_DEC_SIMD OR OPJ_HT_ENC_SIMD)
+  set(_opj_avx2_flags "")
+  set(_opj_x86 FALSE)
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^([xX]86_64|AMD64|amd64|i[3-6]86|[xX]86)$")
-    set(_opj_ht_x86 TRUE)
+    set(_opj_x86 TRUE)
   endif()
-  # The file must only be compiled for x86 targets: skip multi-architecture
+  # The files must only be compiled for x86 targets: skip multi-architecture
   # and non-x86 Apple builds.
-  list(LENGTH CMAKE_OSX_ARCHITECTURES _opj_ht_n_osx_archs)
-  if(_opj_ht_n_osx_archs GREATER 1)
-    set(_opj_ht_x86 FALSE)
-  elseif(_opj_ht_n_osx_archs EQUAL 1 AND NOT CMAKE_OSX_ARCHITECTURES MATCHES "^(x86_64|x86_64h|i386)$")
-    set(_opj_ht_x86 FALSE)
+  list(LENGTH CMAKE_OSX_ARCHITECTURES _opj_n_osx_archs)
+  if(_opj_n_osx_archs GREATER 1)
+    set(_opj_x86 FALSE)
+  elseif(_opj_n_osx_archs EQUAL 1 AND NOT CMAKE_OSX_ARCHITECTURES MATCHES "^(x86_64|x86_64h|i386)$")
+    set(_opj_x86 FALSE)
   endif()
-  if(_opj_ht_x86)
+  if(_opj_x86)
     if(MSVC AND CMAKE_C_COMPILER_ID STREQUAL "MSVC")
-      set(_opj_ht_avx2_flags "/arch:AVX2")
+      set(_opj_avx2_flags "/arch:AVX2")
     elseif(NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang|Intel")
-      set(_opj_ht_avx2_flags "-mavx2")
+      set(_opj_avx2_flags "-mavx2")
     endif()
   endif()
-  if(_opj_ht_avx2_flags)
+  if(_opj_avx2_flags)
     include(CheckCSourceCompiles)
-    set(CMAKE_REQUIRED_FLAGS "${_opj_ht_avx2_flags}")
+    set(CMAKE_REQUIRED_FLAGS "${_opj_avx2_flags}")
     check_c_source_compiles("
 #include <immintrin.h>
 #if defined(_MSC_VER)
@@ -119,17 +124,29 @@ int main(void) {
 #endif
   v = _mm256_sllv_epi32(v, v);
   return _mm256_extract_epi16(v, 0) == 2 ? 0 : 1;
-}" OPJ_HAVE_HT_DEC_AVX2_COMPILER)
+}" OPJ_HAVE_AVX2_COMPILER)
     unset(CMAKE_REQUIRED_FLAGS)
-    if(OPJ_HAVE_HT_DEC_AVX2_COMPILER)
-      set(OPENJPEG_SRCS ${OPENJPEG_SRCS}
-        ${CMAKE_CURRENT_SOURCE_DIR}/ht_dec_avx2.c
-        ${CMAKE_CURRENT_SOURCE_DIR}/ht_dec_simd.h
-      )
-      set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ht_dec_avx2.c
-        PROPERTIES COMPILE_FLAGS "${_opj_ht_avx2_flags}")
-      set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ht_dec.c
-        PROPERTIES COMPILE_DEFINITIONS OPJ_HAVE_HT_DEC_AVX2)
+    if(OPJ_HAVE_AVX2_COMPILER)
+      if(OPJ_HT_DEC_SIMD)
+        set(OPENJPEG_SRCS ${OPENJPEG_SRCS}
+          ${CMAKE_CURRENT_SOURCE_DIR}/ht_dec_avx2.c
+          ${CMAKE_CURRENT_SOURCE_DIR}/ht_dec_simd.h
+        )
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ht_dec_avx2.c
+          PROPERTIES COMPILE_FLAGS "${_opj_avx2_flags}")
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ht_dec.c
+          PROPERTIES COMPILE_DEFINITIONS OPJ_HAVE_HT_DEC_AVX2)
+      endif()
+      if(OPJ_HT_ENC_SIMD)
+        set(OPENJPEG_SRCS ${OPENJPEG_SRCS}
+          ${CMAKE_CURRENT_SOURCE_DIR}/ht_enc_avx2.c
+          ${CMAKE_CURRENT_SOURCE_DIR}/ht_enc_simd.h
+        )
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ht_enc_avx2.c
+          PROPERTIES COMPILE_FLAGS "${_opj_avx2_flags}")
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ht_enc.c
+          PROPERTIES COMPILE_DEFINITIONS OPJ_HAVE_HT_ENC_AVX2)
+      endif()
     endif()
   endif()
 endif()
@@ -280,5 +297,11 @@ if(BUILD_UNIT_TESTS AND UNIX)
     if(OPJ_USE_THREAD AND Threads_FOUND AND CMAKE_USE_PTHREADS_INIT)
         target_link_libraries(test_ht_dec ${CMAKE_THREAD_LIBS_INIT})
     endif(OPJ_USE_THREAD AND Threads_FOUND AND CMAKE_USE_PTHREADS_INIT)
-    # (registered as a test in tests/CMakeLists.txt)
+    # HT block encoder: scalar vs default (SIMD when available) implementation
+    add_executable(test_ht_enc test_ht_enc.c)
+    target_link_libraries(test_ht_enc m ${OPENJPEG_LIBRARY_NAME})
+    if(OPJ_USE_THREAD AND Threads_FOUND AND CMAKE_USE_PTHREADS_INIT)
+        target_link_libraries(test_ht_enc ${CMAKE_THREAD_LIBS_INIT})
+    endif(OPJ_USE_THREAD AND Threads_FOUND AND CMAKE_USE_PTHREADS_INIT)
+    # (these two are registered as tests in tests/CMakeLists.txt)
 endif(BUILD_UNIT_TESTS AND UNIX)

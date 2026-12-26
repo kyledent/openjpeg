@@ -181,6 +181,8 @@ add_test(NAME roundtrip_ht_guard1_checker COMMAND test_encode_roundtrip -mode 64
 # uses internal functions of the library and is built with the unit tests.
 if(BUILD_UNIT_TESTS AND UNIX)
   add_test(NAME ht_dec_scalar_vs_default COMMAND test_ht_dec 20000)
+  # HT block encoder: likewise, both must write the same bytes
+  add_test(NAME ht_enc_scalar_vs_default COMMAND test_ht_enc 20000)
 endif()
 
 # Let's try a couple of possibilities:
