@@ -183,6 +183,8 @@ if(BUILD_UNIT_TESTS AND UNIX)
   add_test(NAME ht_dec_scalar_vs_default COMMAND test_ht_dec 20000)
   # HT block encoder: likewise, both must write the same bytes
   add_test(NAME ht_enc_scalar_vs_default COMMAND test_ht_enc 20000)
+  # Wavelet transforms: likewise, both must give the same samples
+  add_test(NAME dwt_portable_vs_default COMMAND test_dwt 2000)
 endif()
 
 # Let's try a couple of possibilities:

@@ -41,6 +41,7 @@
 
 #include "opj_includes.h"
 #include "opj_common.h"
+#include "opj_cpu.h"
 
 // #define DEBUG_RATE_ALLOC
 
@@ -217,6 +218,7 @@ opj_tcd_t* opj_tcd_create(OPJ_BOOL p_is_decoder)
     }
 
     l_tcd->m_is_decoder = p_is_decoder ? 1 : 0;
+    l_tcd->use_avx2 = opj_cpu_has_avx2();
 
     l_tcd->tcd_image = (opj_tcd_image_t*)opj_calloc(1, sizeof(opj_tcd_image_t));
     if (!l_tcd->tcd_image) {
@@ -2266,16 +2268,27 @@ static OPJ_BOOL opj_tcd_mct_decode(opj_tcd_t *p_tcd, opj_event_mgr_t *p_manager)
 /* DC level shift and clamp of l_height rows of l_width samples (rows l_stride
  * samples apart after the l_width), for the reversible (qmfbid 1) or
  * irreversible path. */
-static void opj_tcd_dc_level_shift_decode_rows(OPJ_INT32 * l_current_ptr,
-        OPJ_UINT32 l_width,
-        OPJ_UINT32 l_height,
-        OPJ_UINT32 l_stride,
-        OPJ_UINT32 qmfbid,
-        OPJ_INT32 dc_level_shift,
-        OPJ_INT32 l_min,
-        OPJ_INT32 l_max)
+void opj_tcd_dc_level_shift_decode_rows(OPJ_INT32 * l_current_ptr,
+                                        OPJ_UINT32 l_width,
+                                        OPJ_UINT32 l_height,
+                                        OPJ_UINT32 l_stride,
+                                        OPJ_UINT32 qmfbid,
+                                        OPJ_INT32 dc_level_shift,
+                                        OPJ_INT32 l_min,
+                                        OPJ_INT32 l_max,
+                                        OPJ_BOOL use_avx2)
 {
     OPJ_UINT32 i, j;
+#ifdef OPJ_HAVE_TCD_AVX2
+    if (use_avx2) {
+        opj_tcd_dc_level_shift_decode_rows_avx2(l_current_ptr, l_width, l_height,
+                                                l_stride, qmfbid, dc_level_shift,
+                                                l_min, l_max);
+        return;
+    }
+#else
+    (void)use_avx2;
+#endif
     if (qmfbid == 1) {
         for (j = 0; j < l_height; ++j) {
             for (i = 0; i < l_width; ++i) {
@@ -2316,6 +2329,7 @@ typedef struct {
     OPJ_INT32 dc_level_shift;
     OPJ_INT32 min;
     OPJ_INT32 max;
+    OPJ_BOOL use_avx2;
 } opj_tcd_dc_level_shift_job_t;
 
 static void opj_tcd_dc_level_shift_decode_job(void* user_data, opj_tls_t* tls)
@@ -2324,7 +2338,8 @@ static void opj_tcd_dc_level_shift_decode_job(void* user_data, opj_tls_t* tls)
     (void)tls;
     opj_tcd_dc_level_shift_decode_rows(job->ptr, job->width, job->height,
                                        job->stride, job->qmfbid,
-                                       job->dc_level_shift, job->min, job->max);
+                                       job->dc_level_shift, job->min, job->max,
+                                       job->use_avx2);
     opj_free(job);
 }
 
@@ -2410,7 +2425,8 @@ static OPJ_BOOL opj_tcd_dc_level_shift_decode(opj_tcd_t *p_tcd)
             opj_tcd_dc_level_shift_decode_rows(l_current_ptr, l_width, l_height,
                                                l_stride, l_tccp->qmfbid,
                                                l_tccp->m_dc_level_shift,
-                                               l_min, l_max);
+                                               l_min, l_max,
+                                               p_tcd->use_avx2);
             continue;
         }
         rows_per_job = l_height / num_jobs;
@@ -2427,7 +2443,8 @@ static OPJ_BOOL opj_tcd_dc_level_shift_decode(opj_tcd_t *p_tcd)
                 opj_tcd_dc_level_shift_decode_rows(ptr, l_width, nrows, l_stride,
                                                    l_tccp->qmfbid,
                                                    l_tccp->m_dc_level_shift,
-                                                   l_min, l_max);
+                                                   l_min, l_max,
+                                                   p_tcd->use_avx2);
                 continue;
             }
             job->ptr = ptr;
@@ -2438,6 +2455,7 @@ static OPJ_BOOL opj_tcd_dc_level_shift_decode(opj_tcd_t *p_tcd)
             job->dc_level_shift = l_tccp->m_dc_level_shift;
             job->min = l_min;
             job->max = l_max;
+            job->use_avx2 = p_tcd->use_avx2;
             opj_thread_pool_submit_job(p_tcd->thread_pool,
                                        opj_tcd_dc_level_shift_decode_job, job);
             submitted = OPJ_TRUE;

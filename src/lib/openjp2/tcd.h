@@ -286,6 +286,8 @@ typedef struct opj_tcd {
     OPJ_UINT32 win_y1;
     /** Only valid for decoding. Whether the whole tile is decoded, or just the region in win_x0/win_y0/win_x1/win_y1 */
     OPJ_BOOL   whole_tile_decoding;
+    /** Whether to use the code compiled for AVX2, if the build has it (see opj_cpu.h) */
+    OPJ_BOOL   use_avx2;
     /* Array of size image->numcomps indicating if a component must be decoded. NULL if all components must be decoded */
     OPJ_BOOL* used_component;
 } opj_tcd_t;
@@ -503,6 +505,40 @@ OPJ_BOOL opj_tcd_is_subband_area_of_interest(opj_tcd_t *tcd,
         OPJ_UINT32 y0,
         OPJ_UINT32 x1,
         OPJ_UINT32 y1);
+
+/**
+ * Adds the DC level shift to height rows of width samples, and clamps them:
+ * the last step of the decoder.
+ *
+ * @param p      First sample: an integer (qmfbid 1) or a 32-bit float
+ * @param width  Number of samples of a row
+ * @param height Number of rows
+ * @param stride Number of samples between the end of a row and the next one
+ * @param qmfbid 1 for the reversible transform, 0 for the irreversible one
+ * @param dc_level_shift Value to add
+ * @param min    Smallest value of the result
+ * @param max    Largest value of the result
+ * @param use_avx2 Whether to use the code compiled for AVX2, if the build has it
+ */
+void opj_tcd_dc_level_shift_decode_rows(OPJ_INT32 * p,
+        OPJ_UINT32 width,
+        OPJ_UINT32 height,
+        OPJ_UINT32 stride,
+        OPJ_UINT32 qmfbid,
+        OPJ_INT32 dc_level_shift,
+        OPJ_INT32 min,
+        OPJ_INT32 max,
+        OPJ_BOOL use_avx2);
+
+/** The same, compiled for AVX2 (tcd_avx2.c) */
+void opj_tcd_dc_level_shift_decode_rows_avx2(OPJ_INT32 * p,
+        OPJ_UINT32 width,
+        OPJ_UINT32 height,
+        OPJ_UINT32 stride,
+        OPJ_UINT32 qmfbid,
+        OPJ_INT32 dc_level_shift,
+        OPJ_INT32 min,
+        OPJ_INT32 max);
 
 /* ----------------------------------------------------------------------- */
 /*@}*/

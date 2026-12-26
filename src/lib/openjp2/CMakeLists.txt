@@ -17,6 +17,7 @@ set(OPENJPEG_SRCS
   ${CMAKE_CURRENT_SOURCE_DIR}/cio.h
   ${CMAKE_CURRENT_SOURCE_DIR}/dwt.c
   ${CMAKE_CURRENT_SOURCE_DIR}/dwt.h
+  ${CMAKE_CURRENT_SOURCE_DIR}/dwt_simd.h
   ${CMAKE_CURRENT_SOURCE_DIR}/opj_cpu.c
   ${CMAKE_CURRENT_SOURCE_DIR}/opj_cpu.h
   ${CMAKE_CURRENT_SOURCE_DIR}/event.c
@@ -77,13 +78,15 @@ endif()
 # Code compiled for AVX2 and chosen at run time when the CPU supports it (see
 # opj_cpu.h), whatever instruction set the build is for. It gives the same
 # results as the portable code. OPJ_HT_DEC_SIMD: the HTJ2K block decoder
-# (ht_dec.c); OPJ_HT_ENC_SIMD: the HTJ2K block encoder (ht_enc.c).
+# (ht_dec.c); OPJ_HT_ENC_SIMD: the HTJ2K block encoder (ht_enc.c);
+# OPJ_DWT_SIMD: the wavelet transforms (dwt.c) and the level shift (tcd.c).
 # The environment variable OPJ_CPU=baseline turns it all off, and
 # OPJ_HT_DECODER=scalar the block decoder alone.
 option(OPJ_HT_DEC_SIMD "Build the SIMD (AVX2) HTJ2K block decoder, chosen at run time" ON)
+option(OPJ_DWT_SIMD "Build the SIMD (AVX2) wavelet transforms, chosen at run time" ON)
 option(OPJ_HT_ENC_SIMD "Build the SIMD (AVX2) HTJ2K block encoder, chosen at run time" ON)
-mark_as_advanced(OPJ_HT_DEC_SIMD OPJ_HT_ENC_SIMD)
-if(OPJ_HT_DEC_SIMD OR OPJ_HT_ENC_SIMD)
+mark_as_advanced(OPJ_HT_DEC_SIMD OPJ_HT_ENC_SIMD OPJ_DWT_SIMD)
+if(OPJ_HT_DEC_SIMD OR OPJ_HT_ENC_SIMD OR OPJ_DWT_SIMD)
   set(_opj_avx2_flags "")
   set(_opj_x86 FALSE)
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^([xX]86_64|AMD64|amd64|i[3-6]86|[xX]86)$")
@@ -146,6 +149,24 @@ int main(void) {
           PROPERTIES COMPILE_FLAGS "${_opj_avx2_flags}")
         set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/ht_enc.c
           PROPERTIES COMPILE_DEFINITIONS OPJ_HAVE_HT_ENC_AVX2)
+      endif()
+      if(OPJ_DWT_SIMD)
+        set(OPENJPEG_SRCS ${OPENJPEG_SRCS}
+          ${CMAKE_CURRENT_SOURCE_DIR}/dwt_avx2.c
+          ${CMAKE_CURRENT_SOURCE_DIR}/tcd_avx2.c
+        )
+        # The 9/7 transforms must round as the portable code does
+        set(_opj_dwt_avx2_flags "${_opj_avx2_flags}")
+        if(NOT MSVC)
+          set(_opj_dwt_avx2_flags "${_opj_avx2_flags} -fno-fast-math -ffp-contract=off")
+        endif()
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/dwt_avx2.c
+          ${CMAKE_CURRENT_SOURCE_DIR}/tcd_avx2.c
+          PROPERTIES COMPILE_FLAGS "${_opj_dwt_avx2_flags}")
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/dwt.c
+          PROPERTIES COMPILE_DEFINITIONS OPJ_HAVE_DWT_AVX2)
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/tcd.c
+          PROPERTIES COMPILE_DEFINITIONS OPJ_HAVE_TCD_AVX2)
       endif()
     endif()
   endif()
@@ -303,5 +324,11 @@ if(BUILD_UNIT_TESTS AND UNIX)
     if(OPJ_USE_THREAD AND Threads_FOUND AND CMAKE_USE_PTHREADS_INIT)
         target_link_libraries(test_ht_enc ${CMAKE_THREAD_LIBS_INIT})
     endif(OPJ_USE_THREAD AND Threads_FOUND AND CMAKE_USE_PTHREADS_INIT)
-    # (these two are registered as tests in tests/CMakeLists.txt)
+    # wavelet transforms: portable vs default (SIMD when available) functions
+    add_executable(test_dwt test_dwt.c)
+    target_link_libraries(test_dwt m ${OPENJPEG_LIBRARY_NAME})
+    if(OPJ_USE_THREAD AND Threads_FOUND AND CMAKE_USE_PTHREADS_INIT)
+        target_link_libraries(test_dwt ${CMAKE_THREAD_LIBS_INIT})
+    endif(OPJ_USE_THREAD AND Threads_FOUND AND CMAKE_USE_PTHREADS_INIT)
+    # (these three are registered as tests in tests/CMakeLists.txt)
 endif(BUILD_UNIT_TESTS AND UNIX)

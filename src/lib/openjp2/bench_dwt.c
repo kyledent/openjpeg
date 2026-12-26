@@ -30,6 +30,7 @@
  */
 
 #include "opj_includes.h"
+#include "opj_cpu.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -239,6 +240,7 @@ int main(int argc, char** argv)
     memset(&tcd, 0, sizeof(tcd));
     tcd.thread_pool = tp;
     tcd.whole_tile_decoding = OPJ_TRUE;
+    tcd.use_avx2 = opj_cpu_has_avx2();
     tcd.win_x0 = (OPJ_UINT32)tilec.x0;
     tcd.win_y0 = (OPJ_UINT32)tilec.y0;
     tcd.win_x1 = (OPJ_UINT32)tilec.x1;
