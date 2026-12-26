@@ -105,6 +105,12 @@ add_test(NAME roundtrip_ht_jp2 COMMAND test_encode_roundtrip -mode 64 -jp2)
 add_test(NAME roundtrip_ht_vsc_jp2 COMMAND test_encode_roundtrip -mode 72 -jp2 -prec 16 -sgnd 1)
 add_test(NAME roundtrip_ht_rgb COMMAND test_encode_roundtrip -mode 64 -comps 3 -mct 1 -prec 8)
 add_test(NAME roundtrip_ht_tiles COMMAND test_encode_roundtrip -mode 64 -tile 128 -res 4)
+# Tiles so narrow or low that some resolution levels have no samples: the last
+# tile is one sample wide, or high, and starts at an odd coordinate.
+foreach(mode 0 64)
+  add_test(NAME roundtrip_mode_${mode}_narrow_tile COMMAND test_encode_roundtrip -mode ${mode} -w 100 -h 70 -tile 33 -res 6)
+  add_test(NAME roundtrip_mode_${mode}_low_tile COMMAND test_encode_roundtrip -mode ${mode} -w 70 -h 100 -tile 33 -res 6)
+endforeach()
 add_test(NAME roundtrip_ht_precincts COMMAND test_encode_roundtrip -mode 64 -prc 64 -cblk 32)
 add_test(NAME roundtrip_ht_irrev COMMAND test_encode_roundtrip -mode 64 -irrev)
 add_test(NAME roundtrip_ht_irrev_rgb_s16 COMMAND test_encode_roundtrip -mode 64 -irrev -comps 3 -mct 1 -prec 16 -sgnd 1)
