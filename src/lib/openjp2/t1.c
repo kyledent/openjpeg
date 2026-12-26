@@ -2237,6 +2237,20 @@ static void opj_t1_cblk_encode_error(opj_t1_cblk_encode_processing_job_t*
     }
 }
 
+/**
+The factor that takes a wavelet coefficient of an irreversible (9/7) component
+to the fixed-point quantised value, with T1_NMSEDEC_FRACBITS fractional bits.
+
+Every quantiser multiplies by this one factor. Written as a division by the
+step and a multiplication, each loop would leave it to the compiler, which may
+reorder floating-point operations (-ffast-math), how the result is rounded, and
+the MQ and HT coders would now and then quantise a sample differently.
+*/
+static INLINE OPJ_FLOAT32 opj_t1_quant_scale(const opj_tcd_band_t* band)
+{
+    return (OPJ_FLOAT32)(1 << T1_NMSEDEC_FRACBITS) / band->stepsize;
+}
+
 /** Encodes a code-block of an HT (J2K_CCP_CBLKSTY_HT) component.
  *
  * The samples are quantised exactly as for the MQ coder (whose last coding
@@ -2312,14 +2326,14 @@ static OPJ_BOOL opj_t1_ht_cblk_encode(opj_t1_cblk_encode_processing_job_t*
     } else {
         const OPJ_FLOAT32* tiledp_f = (const OPJ_FLOAT32*)tiledp;
         const OPJ_FLOAT64 frac = 1.0 / (1 << T1_NMSEDEC_FRACBITS);
+        const OPJ_FLOAT32 scale = opj_t1_quant_scale(band);
         for (j = 0; j < cblk_h; ++j) {
             const OPJ_FLOAT32* OPJ_RESTRICT src = tiledp_f + (OPJ_SIZE_T)j *
                                                   tile_w;
             OPJ_UINT32* OPJ_RESTRICT dst = datap + j * cblk_w;
             for (i = 0; i < cblk_w; ++i) {
                 /* the same fixed-point quantisation as the MQ coder */
-                const OPJ_INT32 q = (OPJ_INT32)opj_lrintf((src[i] / band->stepsize) *
-                                    (1 << T1_NMSEDEC_FRACBITS));
+                const OPJ_INT32 q = (OPJ_INT32)opj_lrintf(src[i] * scale);
                 const OPJ_UINT32 aq = q < 0 ? 0U - (OPJ_UINT32)q : (OPJ_UINT32)q;
                 const OPJ_UINT32 mag = aq >> T1_NMSEDEC_FRACBITS;
                 const OPJ_FLOAT64 qf = (OPJ_FLOAT64)aq * frac;
@@ -2595,17 +2609,18 @@ static void opj_t1_cblk_encode_processor(void* user_data, opj_tls_t* tls)
     } else {        /* if (tccp->qmfbid == 0) */
         OPJ_FLOAT32* OPJ_RESTRICT tiledp_f = (OPJ_FLOAT32*) tiledp;
         OPJ_INT32* OPJ_RESTRICT t1data = t1->data;
+        const OPJ_FLOAT32 scale = opj_t1_quant_scale(band);
         /* Change from "natural" order to "zigzag" order of T1 passes */
         for (j = 0; j < (cblk_h & ~3U); j += 4) {
             for (i = 0; i < cblk_w; ++i) {
-                t1data[0] = (OPJ_INT32)opj_lrintf((tiledp_f[(j + 0) * tile_w + i] /
-                                                   band->stepsize) * (1 << T1_NMSEDEC_FRACBITS));
-                t1data[1] = (OPJ_INT32)opj_lrintf((tiledp_f[(j + 1) * tile_w + i] /
-                                                   band->stepsize) * (1 << T1_NMSEDEC_FRACBITS));
-                t1data[2] = (OPJ_INT32)opj_lrintf((tiledp_f[(j + 2) * tile_w + i] /
-                                                   band->stepsize) * (1 << T1_NMSEDEC_FRACBITS));
-                t1data[3] = (OPJ_INT32)opj_lrintf((tiledp_f[(j + 3) * tile_w + i] /
-                                                   band->stepsize) * (1 << T1_NMSEDEC_FRACBITS));
+                t1data[0] = (OPJ_INT32)opj_lrintf(tiledp_f[(j + 0) * tile_w + i] *
+                                                  scale);
+                t1data[1] = (OPJ_INT32)opj_lrintf(tiledp_f[(j + 1) * tile_w + i] *
+                                                  scale);
+                t1data[2] = (OPJ_INT32)opj_lrintf(tiledp_f[(j + 2) * tile_w + i] *
+                                                  scale);
+                t1data[3] = (OPJ_INT32)opj_lrintf(tiledp_f[(j + 3) * tile_w + i] *
+                                                  scale);
                 t1data += 4;
             }
         }
@@ -2613,8 +2628,7 @@ static void opj_t1_cblk_encode_processor(void* user_data, opj_tls_t* tls)
             for (i = 0; i < cblk_w; ++i) {
                 OPJ_UINT32 k;
                 for (k = j; k < cblk_h; k++) {
-                    t1data[0] = (OPJ_INT32)opj_lrintf((tiledp_f[k * tile_w + i] / band->stepsize)
-                                                      * (1 << T1_NMSEDEC_FRACBITS));
+                    t1data[0] = (OPJ_INT32)opj_lrintf(tiledp_f[k * tile_w + i] * scale);
                     t1data ++;
                 }
             }
